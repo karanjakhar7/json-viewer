@@ -2,7 +2,7 @@ import AppKit
 import WebKit
 import UniformTypeIdentifiers
 
-let viewerName = "JSON Viewer Search"
+let viewerName = "JSON Viewer"
 
 @MainActor
 final class Viewer: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {

@@ -153,7 +153,7 @@ find('targetword');
 assert(visible() && path.textContent==='$[9876].a.tag','search after expansion');
 find('');
 setSource('{"k": "ok"}');
-assert(document.querySelectorAll('script[src],link[href],img,iframe').length===0,'no external dependencies');
+assert(document.querySelectorAll('script[src],link[href]:not([href^="data:image/"]),img,iframe').length===0,'no external dependencies');
 // Scoped search and filter rendering
 find('');
 const sample={result:{users:[{firstName:'Ann',email:'ann@example.org',note:'ann',team:{name:'Ann'}},{firstName:'Jo',email:'ann+two@example.org',note:'ann',team:{name:'Ann'}}]},debug:{email:'ann',firstName:'ann'},id:'ann',status:'Ann',encoded:JSON.stringify({owner:{email:'ann@abc.org',number:5001}}),'a.b,c':{'*field':'Ann'}};

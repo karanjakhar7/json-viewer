@@ -1,6 +1,6 @@
 // Run with Node.js to exercise the same parser shipped in the viewer.
 const fs = require("node:fs"), assert = require("node:assert/strict");
-const html = fs.readFileSync(__dirname+'/Viewer.html','utf8');
+const html = fs.readFileSync(__dirname+'/docs/index.html','utf8');
 const parser = html.slice(html.indexOf('const maxChars'),html.indexOf('function jsonPath'));
 const {makeIndex,formatted} = new Function(parser+';return {makeIndex,formatted}')();
 let seed = 321457;

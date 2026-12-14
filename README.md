@@ -1,8 +1,11 @@
-# JSON Viewer Search 1.1
+# JSON Viewer
 
 Search keys and values inside collapsed JSON, narrow results by path, and compare two documents side by side. Both versions work offline.
 
-- **Browser** — Download [Viewer.html](Viewer.html) using GitHub’s **Download raw file** button, then open the saved file in a desktop browser.
+**[Open JSON Viewer](https://karanjakhar7.github.io/json-viewer/)**
+
+- **Browser** — Open the link above, paste JSON or choose a file. Your documents are processed in your browser.
+- **Offline** — Download [index.html](docs/index.html) using GitHub’s **Download raw file** button, then open the saved file in a desktop browser.
 - **Mac** — Follow the [build instructions](#building-and-testing) to run the same viewer in a Swift AppKit and WebKit host.
 
 ## Start here
@@ -48,7 +51,7 @@ Processing happens locally. No data or telemetry is sent by the viewer. The app 
 
 ## Building and testing
 
-Use macOS with current Apple Command Line Tools and Swift 6. The build targets macOS 14 and later for Apple silicon and Intel. The build script produces a locally signed bundle in build/JSON Viewer Search.app. It does not install anything or change file defaults.
+Use macOS with current Apple Command Line Tools and Swift 6. The build targets macOS 14 and later for Apple silicon and Intel. The build script produces a locally signed bundle in build/JSON Viewer.app. It does not install anything or change file defaults.
 
 ```sh
 ./build.sh
@@ -59,6 +62,8 @@ The tests run against a nonpersistent WebKit view at three sizes. With Node.js a
 
 ## Sharing
 
-For everyday sharing, send the standalone Viewer.html file. The recipient saves it and opens it in a current desktop browser. No Mac installation, package manager or server is needed. The file contains only the viewer code.
+Share [the hosted viewer](https://karanjakhar7.github.io/json-viewer/) or send the standalone [HTML file](docs/index.html). The link and the file contain only the viewer. Neither includes your open tabs or documents.
+
+GitHub Pages publishes the `docs` directory on `main`. The Mac build bundles the same `docs/index.html` file. Keep personal data and sample documents out of the repository.
 
 For a public Mac release, choose a bundle identifier controlled by the publisher, sign the hardened build with a Developer ID Application certificate, submit it to Apple's notary service, staple the accepted ticket and test a downloaded copy on clean Macs. See [Apple's distribution guide](https://developer.apple.com/macos/distribution). This source package contains no signing credentials.

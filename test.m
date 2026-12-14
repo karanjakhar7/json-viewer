@@ -1,7 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 
-// Headless component tests for the local Viewer.html resource.
+// Headless component tests for the local docs/index.html resource.
 static NSString *testFile;
 static WKWebView *view;
 static NSString *componentFile;
