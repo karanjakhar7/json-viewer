@@ -1,0 +1,26 @@
+# Local builds and Xcode caches
+/build/
+.build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.app/
+*.dSYM/
+*.icns
+*.iconset/
+*.dmg
+*.zip
+
+# Local documents, environment variables and signing material
+*.json
+*.jsonl
+*.ndjson
+.env
+.env.*
+*.p12
+*.p8
+*.key
+*.pem
+*.mobileprovision
+*.provisionprofile
+.DS_Store

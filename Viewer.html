@@ -1,0 +1,1356 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; worker-src blob:; base-uri 'none'; form-action 'none'">
+<title>JSON Viewer Search</title>
+<style>
+  :root {
+    font: 13px -apple-system, BlinkMacSystemFont, sans-serif;
+    --mono: "SF Mono", Menlo, Monaco, monospace;
+    --paper:#fafafb; --bar:#efeff1; --field:white; --ink:#27272c; --sub:#64646e;
+    --line:#0000001e; --hover:#0000000c; --focus:#007aff; --edge:#00000033;
+    --key:#862084; --string:#a32c30; --number:#1849aa; --literal:#6c369a;
+  }
+  body.dark {
+    color-scheme:dark;
+    --paper:#252628; --bar:#303135; --field:#404145; --ink:#efeff2; --sub:#b5b7c1;
+    --line:#ffffff24; --hover:#ffffff11; --focus:#6fb5ff; --edge:#ffffff30;
+    --key:#e4a3fa; --string:#ffa69e; --number:#8bbcff; --literal:#c4b0ff;
+  }
+  * { box-sizing:border-box }
+  [hidden] { display:none!important }
+  html,body { height:100%; margin:0; overflow:hidden }
+  body { display:flex; flex-direction:column; background:var(--paper); color:var(--ink) }
+  header { background:var(--bar); padding:8px 10px; border-bottom:1px solid var(--line);
+    -webkit-user-select:none; user-select:none; flex:none }
+  .tools,.box,.steps,#details { display:flex; align-items:center }
+  .tools { gap:6px }
+  .box,.steps { border:1px solid var(--edge); background:var(--field); border-radius:7px;
+    box-shadow:0 1px 2px #00000008; height:28px }
+  .box { flex:1; padding:0 3px 0 7px; color:var(--sub); min-width:0; gap:4px }
+  .box:focus-within { border-color:var(--focus); outline:2px solid color-mix(in srgb,var(--focus) 32%,transparent) }
+  input,button { font:inherit; color:inherit; background:none; border:0; padding:0; margin:0 }
+  input { min-width:0; flex:1; color:var(--ink); outline:0; height:100%; font-size:13px; border-radius:0 }
+  input::placeholder { color:var(--sub) }
+  svg { flex-shrink:0; pointer-events:none; width:15px; height:15px; stroke:currentColor;
+    fill:none; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round }
+  button { display:inline-flex; align-items:center; justify-content:center; border-radius:4px; cursor:pointer }
+  button:hover:not(:disabled) { background:var(--hover) }
+  button:focus-visible, [tabindex="0"]:focus-visible { outline:2px solid var(--focus); outline-offset:-2px }
+  button:disabled { opacity:.34; cursor:default }
+  .box button { min-width:19px; height:20px }
+  #case { font-size:12px; font-weight:500; min-width:23px }
+  #case[aria-pressed=true] { background:var(--focus); color:var(--paper) }
+  .steps { padding:2px }
+  .steps button { width:28px; height:22px }
+  .steps::before { content:""; height:14px; border-left:1px solid var(--line); order:1 }
+  #next { order:2 }
+  #details { gap:12px; margin:6px 1px 0; min-height:16px; font-size:11px; color:var(--sub) }
+  #count { flex:none; font-variant-numeric:tabular-nums; font-weight:550; color:var(--ink) }
+  #path { flex:1; font:11px var(--mono); white-space:pre; overflow:auto; scrollbar-width:none;
+    -webkit-user-select:text; user-select:text; cursor:text }
+  #path::-webkit-scrollbar { display:none }
+  #tree { overflow:auto; min-height:0; flex:1; padding:8px 8px 18px; font:12px/21px var(--mono);
+    overflow-wrap:anywhere; tab-size:2; white-space:pre-wrap; outline:0; -webkit-user-select:text; user-select:text }
+  .row { display:flex; align-items:baseline; padding-right:3px; border-radius:4px; min-height:22px }
+  .row:hover { background:var(--hover) }
+  .label { min-width:0; flex:1; padding-left:1px }
+  .arrow,.spacer { flex:none; width:18px; height:19px; align-self:flex-start; margin-top:1px; color:var(--sub) }
+  .arrow::before { content:""; width:5px; height:5px; border-right:1.6px solid; border-bottom:1.6px solid;
+    transform:translateX(-1px) rotate(-45deg) }
+  .arrow[aria-expanded=true]::before { transform:translateY(-1px) rotate(45deg) }
+  .branch { cursor:pointer }
+  .key { color:var(--key); font-weight:500 }
+  .string { color:var(--string) }
+  .number { color:var(--number) }
+  .literal { color:var(--literal) }
+  .index,.meta,.separator { color:var(--sub) }
+  .meta { font:11px -apple-system,BlinkMacSystemFont,sans-serif }
+  mark { background:#ffe68a; color:#31220b; border-radius:2px }
+  mark.current { background:#ffad42; color:#261705; box-shadow:0 0 0 1px #bd6600 }
+  .more { color:var(--focus); font:12px -apple-system,BlinkMacSystemFont,sans-serif; padding:4px 5px }
+  .empty { color:var(--sub); font:13px/1.5 -apple-system,BlinkMacSystemFont,sans-serif; margin:14px 10px }
+  @media(max-width:315px) {
+    header { padding:6px }
+    .tools { gap:4px }
+    .steps button { width:22px }
+    #tree { padding-left:4px; padding-right:4px }
+    .box { padding-left:4px; gap:2px }
+  }
+  @media(max-width:220px) {
+    .box>svg,#case { display:none }
+  }
+  body { --split:42%; font-family:-apple-system,BlinkMacSystemFont,system-ui,sans-serif }
+  .workspace { flex:1; display:grid; grid-template-columns:minmax(225px,var(--split)) 5px minmax(240px,1fr); min-height:0 }
+  .pane { display:flex; flex-direction:column; min-width:0; min-height:0 }
+  #source { flex:1; width:100%; min-height:0; padding:12px; resize:none; border:0; outline:none;
+    background:var(--field); color:var(--ink); font:13px/1.65 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; tab-size:2 }
+  #source::placeholder { color:var(--sub) }
+  #divider { cursor:col-resize; background:var(--bar); border-inline:1px solid var(--line); touch-action:none }
+  #divider:hover,#divider:focus-visible { background:var(--focus) }
+  .toolbar,footer { display:flex; align-items:center; gap:4px; padding:7px 10px; background:var(--bar);
+    border-bottom:1px solid var(--line); flex:none; user-select:none; -webkit-user-select:none }
+  .toolbar { flex-wrap:wrap; min-height:43px }
+  .toolbar strong { margin-right:auto; font-size:12px; font-weight:600; padding:0 5px }
+  .toolbar button,.small { font-size:12px; font-weight:500; padding:5px 8px; min-height:26px; border:1px solid var(--line); background:var(--field); border-radius:6px }
+  .toolbar button:hover:not(:disabled),.small:hover { color:var(--focus); background:var(--field); border-color:var(--focus) }
+  footer { font-size:11px; line-height:16px; border-top:1px solid var(--line); border-bottom:0; color:var(--sub); padding:5px 12px; gap:12px }
+  #status { margin-right:auto; overflow-wrap:anywhere }
+  #status.error { color:var(--string); font-weight:600 }
+  #privacy { flex:none }
+  #rawTools { padding:8px 10px; border-bottom:1px solid var(--line); background:var(--bar) }
+  #rawCount { font-size:11px; flex:none }
+  #find,#rawFind { width:100% }
+  #tree { font-size:13px; line-height:22px }
+  .empty { display:block; text-align:center; max-width:28em; margin:12vh auto 0; padding:20px; overflow-wrap:anywhere }
+  .empty::before { content:'{ }'; display:block; font:600 28px var(--mono); color:var(--key); margin-bottom:10px }
+  .stepButton { font-size:14px; width:25px; height:24px }
+  .tools .stepButton:disabled { opacity:.4 }
+  #path { min-width:0 }
+  #tree .row { white-space:pre-wrap }
+  @media(max-width:570px) {
+    .workspace { display:grid; grid-template-columns:1fr; grid-template-rows:34% minmax(0,1fr) }
+    #divider,#privacy { display:none }
+    .toolbar { min-height:35px; padding:4px 7px }
+    header,#rawTools { padding:5px 7px }
+    .empty { margin:4vh auto 0 }
+  }
+  body { --focus:#5653cc; --tint:#eeedff; --good:#0c7353; --bad:#b22a36; --added:#e8f7ef; --removed:#feefee;
+    --bar:#f6f6f8; --paper:#fcfcfd; --line:#1515351a; --ink:#242535; --key:#6d3395; --string:#9e4229; --mono:"SF Mono",Menlo,Consolas,monospace }
+  body.dark { --focus:#b4b3ff; --tint:#373654; --good:#88dfbc; --bad:#ffada8; --added:#173d33; --removed:#492a32;
+    --bar:#25262b; --field:#212228; --paper:#1d1e23; --line:#ffffff20; --ink:#f3f2f8; --key:#d7a7f5; --string:#ffb093 }
+  button,select { transition:background-color .1s,color .1s }
+  button,[data-icon],.choices,nav,#tabs,.tab,.check,#activeRules,#pair,.diffTools { display:flex; align-items:center }
+  button { gap:5px; flex:none; font-weight:500 }
+  nav,.toolbar,footer,header,#pair,.diffTools,#context,.tab { user-select:none; -webkit-user-select:none }
+  nav { height:37px; flex:none; background:var(--bar); padding:0 9px 0 5px; border-bottom:1px solid var(--line); gap:5px }
+  #tabs { overflow:auto; scrollbar-width:none; height:100% }
+  #tabs::-webkit-scrollbar { display:none }
+  .tab { height:100%; border-right:1px solid var(--line); flex:none; color:var(--sub); padding:0 5px 0 9px; gap:7px }
+  .tab.selected { background:var(--paper); color:var(--ink); box-shadow:inset 0 -2px var(--focus) }
+  .tab.selected svg { color:var(--focus) }
+  .tab button:first-child { min-width:85px; justify-content:flex-start; font-size:12px; height:30px; gap:7px }
+  .tab button:first-child:hover { background:none; color:var(--focus) }
+  .tab span,#ruleText { max-width:155px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden; display:block; text-align:left }
+  .tab input { width:145px; background:var(--field); border-radius:4px; padding:3px; border:1px solid var(--focus) }
+  .tab button:last-child { width:18px; height:18px; color:var(--sub) }
+  .tab button:last-child svg { width:12px; height:12px; color:inherit }
+  .icon,.plain,.toolbar button { color:var(--sub); font-size:12px; border:0; background:none; padding:5px 7px; min-height:26px; border-radius:6px }
+  .icon { width:26px; padding:0 }
+  .toolbar { min-height:39px; padding:4px 9px; background:var(--paper); gap:2px }
+  .toolbar button:hover:not(:disabled),.icon:hover,.plain:hover { background:var(--hover); color:var(--ink) }
+  .toolbar strong { font-weight:600; font-size:13px }
+  #compare { margin-left:auto; border:1px solid var(--line); color:var(--ink); background:var(--field); min-height:25px }
+  #compare.on,#options[aria-expanded=true],#options.on,.tab button:last-child:hover { background:var(--tint); color:var(--focus) }
+  #divider { border:0; background:linear-gradient(90deg,var(--field) 40%,var(--line) 40%,var(--line) 60%,var(--paper) 60%) }
+  .workspace { background:var(--paper) }
+  #tree { padding:7px; font-size:12.5px; line-height:23px }
+  .row { padding-top:1px; padding-bottom:1px }
+  .row:has(mark.current) { background:var(--tint) }
+  .arrow { margin-top:2px }
+  .arrow::before { width:6px; height:6px }
+  .meta { font-size:11px }
+  .rowMenu { align-self:flex-start; color:var(--sub); width:23px; height:21px; opacity:0; font:600 14px system-ui }
+  .row:hover .rowMenu,.rowMenu:focus-visible { opacity:1 }
+  @media(hover:none) { .rowMenu { opacity:1 } }
+  .encoded { color:var(--focus); border:1px solid var(--line); font:500 10px system-ui; padding:1px 4px; border-radius:4px; margin-left:7px }
+  .empty { margin:10vh auto 0; padding:10px; font-size:13px }
+  .empty::before { font-size:26px; color:var(--focus); font-weight:500 }
+  header { background:var(--paper); padding:8px 10px; max-height:55%; overflow:auto }
+  .box,.steps,.pattern input,select { background:var(--field); border:1px solid var(--edge); border-radius:6px; box-shadow:none }
+  .box,.steps { height:29px }
+  .box [data-icon] { color:var(--sub) }
+  #case[aria-pressed=true] { background:var(--tint); color:var(--focus) }
+  #settings { display:grid; gap:7px; margin:9px 0 0; font-size:12px; color:var(--sub) }
+  .choices { gap:7px; flex-wrap:wrap }
+  select { max-width:100%; font:inherit; color:var(--ink); padding:4px 6px; height:27px; cursor:pointer }
+  .check { gap:5px; cursor:pointer; color:var(--ink) }
+  .check input { accent-color:var(--focus); width:13px; height:13px; flex:none }
+  .link { color:var(--focus); margin-left:auto; padding:3px 5px }
+  .pattern { display:grid; grid-template-columns:55px 1fr; align-items:center }
+  .pattern input { padding:5px 7px; color:var(--ink); width:100%; font:12px/17px var(--mono) }
+  .pattern input:focus { outline:2px solid var(--focus); outline-offset:-1px }
+  .hint { font-size:11px; line-height:16px }
+  #activeRules { margin-top:7px; background:var(--tint); color:var(--focus); border-radius:5px; padding:2px 4px; font-size:11px }
+  #ruleText { max-width:none; min-width:0; flex:1; padding:3px }
+  #count.error { flex:1; color:var(--bad); overflow-wrap:anywhere }
+  #context,#notice { position:fixed; z-index:10; box-shadow:0 6px 28px #0002,0 1px 5px #0001; border-radius:10px; background:var(--field); border:1px solid var(--edge); padding:5px; max-height:94vh; overflow:auto }
+  #context button { width:100%; padding:6px 12px; min-width:174px; justify-content:flex-start; border-radius:5px; font-size:12px }
+  #context button:hover,#context button:focus-visible { background:var(--tint); color:var(--focus) }
+  #context hr { border:none; border-top:1px solid var(--line); margin:4px }
+  #notice { bottom:42px; left:50%; transform:translateX(-50%); padding:7px 14px; font-size:12px; pointer-events:none }
+  #comparison { flex:1; min-height:0; display:flex; flex-direction:column }
+  #pair,.diffTools { border-bottom:1px solid var(--line); padding:10px 16px; gap:12px; flex-wrap:wrap; font-size:12px }
+  #pair label { flex:1; display:flex; align-items:center; gap:9px; color:var(--sub); min-width:0 }
+  #pair select { min-width:0; flex:1; color:var(--ink) }
+  #summary { margin-left:auto; font-size:11px; color:var(--sub) }
+  .diffTools .box { max-width:320px }
+  #diffList { overflow:auto; flex:1; min-height:0; padding:0 15px 12px }
+  .diff { padding:12px 0; border-bottom:1px solid var(--line); font:12px/19px var(--mono); overflow-wrap:anywhere }
+  .diff strong { font:600 11px system-ui; color:var(--focus); margin-right:10px }
+  .diff .Added { color:var(--good) }
+  .diff .Removed { color:var(--bad) }
+  .values { margin-top:5px; display:grid; grid-template-columns:1fr 1fr; gap:10px }
+  .values div { padding:7px 10px; white-space:pre-wrap; min-width:0; max-height:210px; overflow:auto; border-radius:5px; background:var(--removed); color:var(--bad) }
+  .values div+div { background:var(--added); color:var(--good) }
+  .values .missing,.values div.missing { background:var(--bar); color:var(--sub) }
+  #diffList .more { margin-top:12px }
+  @media(max-width:750px) { .toolbar button { padding:4px 6px } .steps button { width:22px } #options { font-size:0; gap:0 } #tree { padding-left:4px } }
+  @media(max-width:570px) { .toolbar { min-height:31px; padding:2px 6px } nav {height:33px} #pair label { flex-direction:column; align-items:stretch; gap:4px } .diffTools,#pair {padding:6px 10px;gap:6px} header{padding:5px 7px} }
+</style>
+</head>
+<body>
+<nav aria-label="Documents">
+  <div id="tabs" role="tablist"></div>
+  <button class="icon" id="plus" aria-label="New tab" title="New tab (⌘T)" data-icon="plus"></button>
+  <button id="compare" class="plain" data-icon="compare" title="Compare two JSON documents">Compare</button>
+</nav>
+<div class="workspace" id="workspace">
+  <section class="pane" aria-label="JSON source">
+    <div class="toolbar">
+      <strong>Source</strong>
+      <input type="file" id="file" accept=".json,.txt,application/json,text/plain" hidden multiple>
+      <button id="openFile" data-icon="folder" title="Open a UTF-8 JSON file">Open</button>
+      <button id="pretty" data-icon="pretty" disabled>Prettify</button>
+      <button id="rawToggle" data-icon="search" title="Find in source" aria-label="Find in source"></button>
+    </div>
+    <div id="rawTools" class="tools" hidden>
+      <div class="box"><input type="text" maxlength="1024" id="rawFind" placeholder="Find in source" aria-label="Find in source" autocomplete="off" autocorrect="off" spellcheck="false"><span id="rawCount" role="status"></span></div>
+      <button class="stepButton" id="rawPrev" aria-label="Previous source match" data-icon="up"></button>
+      <button class="stepButton" id="rawNext" aria-label="Next source match" data-icon="down"></button>
+      <button class="stepButton" id="rawClose" aria-label="Close source search" data-icon="close"></button>
+    </div>
+    <textarea id="source" aria-label="JSON source" placeholder="Paste JSON or drop a file here" spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off" autofocus></textarea>
+  </section>
+  <div id="divider" role="separator" aria-label="Resize panes" aria-orientation="vertical" tabindex="0" aria-valuenow="42" aria-valuemin="20" aria-valuemax="80"></div>
+  <section class="pane" aria-label="Formatted tree">
+    <div class="toolbar"><strong>Tree</strong><button id="expand" data-icon="expand" title="Expand all" disabled>Expand</button><button id="collapse" data-icon="collapse" title="Collapse all" disabled>Collapse</button></div>
+<header role="search" aria-label="Search formatted JSON">
+  <div class="tools">
+    <div class="box">
+      <span data-icon="search"></span>
+      <input type="text" maxlength="1024" id="find" placeholder="Find in tree" aria-label="Find keys and values in formatted JSON" title="Search the whole tree (⌘⇧F)" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false">
+      <button id="clear" title="Clear search (Esc)" aria-label="Clear search" data-icon="close" hidden></button>
+      <button id="case" aria-label="Match case" title="Match case" aria-pressed="false">Aa</button>
+    </div>
+    <div class="steps">
+      <button id="prev" title="Previous match (Shift Return)" aria-label="Previous match" data-icon="up" disabled></button>
+      <button id="next" title="Next match (Return)" aria-label="Next match" data-icon="down" disabled></button>
+    </div>
+    <button class="plain" id="options" data-icon="sliders" aria-expanded="false" aria-controls="settings" title="Include or exclude keys and paths · Search options">Filters</button>
+  </div>
+  <div id="settings" hidden>
+    <div class="choices">
+      <select id="scope" aria-label="Search in"><option value="both">Keys &amp; values</option><option value="keys">Keys only</option><option value="values">Values only</option></select>
+      <select id="mode" aria-label="Match type"><option value="contains">Contains</option><option value="exact">Exact match</option><option value="regex">Regex</option></select>
+      <label class="check"><input type="checkbox" id="only">Matches only</label>
+      <button class="link" id="reset">Reset</button>
+    </div>
+    <label class="pattern">Include<input id="include" placeholder="name, *Id, orders[*].status" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" maxlength="2048"></label>
+    <label class="pattern">Exclude<input id="exclude" placeholder="debug, **.private, orders[0]" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" maxlength="2048"></label>
+    <div class="hint">Keys and paths are case-sensitive. Use * within a level and ** across levels. Exclude wins.</div>
+  </div>
+  <div id="activeRules" hidden><button id="ruleText"></button><button id="clearRules" aria-label="Clear filters" data-icon="close"></button></div>
+  <div id="details" hidden><span id="count" role="status" aria-live="polite"></span><span id="path" title="JSON path"></span></div>
+</header>
+<main id="tree" tabindex="0" aria-label="Formatted JSON"></main>
+  </section>
+</div>
+<section id="comparison" hidden aria-label="Comparison">
+  <div id="pair"><label>Before<select id="before"></select></label>
+    <button class="icon" id="swap" title="Swap documents" aria-label="Swap documents" data-icon="swap"></button>
+    <label>After<select id="after"></select></label>
+  </div>
+  <div class="diffTools"><div class="box"><span data-icon="search"></span><input id="diffSearch" type="text" placeholder="Filter changes" aria-label="Filter changes" spellcheck="false"></div>
+    <select id="kind" aria-label="Change type"><option value="">All changes</option><option>Added</option><option>Removed</option><option>Changed</option></select>
+    <span id="summary" role="status"></span>
+  </div>
+  <div id="diffList"></div>
+</section>
+<footer><span id="status" role="status"></span><span id="privacy" data-icon="lock">Local processing</span></footer>
+<div id="context" role="menu" aria-label="Tree actions" hidden></div>
+<div id="notice" role="status" hidden></div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const tree = $('tree'), field = $('find'), path = $('path');
+let nodes = [], query = '', caseSensitive = false, savedScroll = 0;
+let total = 0, index = -1, groups = [], hits = new Map(), revealed = new Map();
+let timer, pending = false;
+
+// Validate with the platform parser. Walk the original tokens to preserve
+// duplicate keys, numeric spelling, string escapes and source order.
+const maxChars = 16 * 1024 * 1024, maxNodes = 300000, maxDepth = 512;
+function tokens(value) {
+  return value.matchAll(/"(?:[^"\\]|\\.)*"|[^\s,\[\]{}:"]+|[\[\]{},:]/gu);
+}
+function makeIndex(text) {
+  let remaining = maxChars, budget = maxNodes;
+  const out = [];
+  function parse(doc, attach, nesting) {
+    JSON.parse(doc);
+    const stack=[];
+    let key=null, first=true;
+    for (const token of tokens(doc)) {
+      const part=token[0];
+      if (part===',' || part===':') continue;
+      if (part===']' || part==='}') {
+        const closed=stack.pop();
+        if (closed!==attach) closed.end=token.index+1;
+        continue;
+      }
+      if (first && attach) {
+        first=false;
+        attach.array=part==='[';
+        attach.children=[];
+        attach.encoded=doc;
+        stack.push(attach);
+        continue;
+      }
+      const parent=stack[stack.length-1]||null;
+      if(parent && !parent.array && key===null) {key=JSON.parse(part);continue}
+      const pos=parent ? parent.children.length : 0, depth=parent?parent.depth+1:0;
+      if (--budget < 0 || depth>maxDepth) throw new RangeError('Tree limit reached (300,000 values or 512 levels).');
+      const node={parent,key:parent?.array?String(pos):key,depth,pos,open:!parent,
+        documentText:doc,start:token.index,end:token.index+part.length};
+      key=null;
+      if(parent) parent.children.push(node);
+      out.push(node);
+      if (part==='[' || part==='{') {
+        node.array=part==='[';
+        node.children=[];
+        stack.push(node);
+      } else {
+        node.type=part[0]==='"'?'string':/[tfn]/.test(part[0])?'literal':'number';
+        node.text=node.type==='string'?JSON.parse(part):part;
+        if(node.type==='string' && nesting<4 && node.text.length<=remaining && /^\s*[\[{]/.test(node.text)) {
+          const length=out.length, allowance=budget;
+          remaining-=node.text.length;
+          try {parse(node.text,node,nesting+1)}
+          catch {
+            // Non-JSON strings and strings exceeding the tree budget stay literal.
+            out.length=length;budget=allowance;
+            delete node.encoded;delete node.children;delete node.array;
+          }
+        }
+      }
+    }
+  }
+  parse(text,null,0);
+  return out;
+}
+function formatted(text) {
+  let level = 0, prev = '', result = '';
+  function newline() { result += '\n'+'  '.repeat(level); }
+  for (const [part] of tokens(text)) {
+    const closing = part === ']' || part === '}';
+    const opened = prev === '[' || prev === '{';
+    if (closing) level--;
+    if ((closing && !opened) || (!closing && opened) || prev === ',') newline();
+    result += part === ':' ? ': ' : part;
+    if (part === '[' || part === '{') level++;
+    if (result.length > maxChars) throw new RangeError('Formatted text exceeds the size limit.');
+    prev = part;
+  }
+  return result;
+}
+function literalPattern(text, exact=false) {
+  return new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),exact?'gu':'giu');
+}
+function jsonPath(node) {
+  const chunks = [];
+  while (node.parent) {
+    const k = node.key;
+    chunks.push(node.parent.array ? '['+k+']' : /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(k)
+      ? '.'+k : '['+JSON.stringify(k)+']');
+    node = node.parent;
+  }
+  return '$'+chunks.reverse().join('');
+}
+
+// Glob paths are matched as segments instead of regexes. A bare key can
+// match at any depth. A matching container includes its whole subtree.
+function wildcard(pattern, value) {
+  if (!pattern.includes('*')) return pattern === value;
+  const chunks = pattern.split('*'), first = chunks.shift(), last = chunks.pop();
+  if (!value.startsWith(first) || !value.endsWith(last)) return false;
+  let i = first.length;
+  for (const chunk of chunks) {
+    if (!chunk) continue;
+    const found = value.indexOf(chunk,i);
+    if (found < 0) return false;
+    i = found+chunk.length;
+  }
+  return i <= value.length-last.length;
+}
+function patterns(input) {
+  const rules = [];
+  let parts = [], rooted = false, i = 0;
+  const bad = () => { throw Error('Check the path. Try orders[*].id or **.email.'); };
+  function finish() {
+    if (parts.length || rooted) {
+      if (!rooted && parts.length === 1 && parts[0].key && !parts[0].deep) {
+        parts[0].bare=true;
+        parts.unshift({deep:true});
+      }
+      rules.push(parts);
+    }
+    parts = []; rooted = false;
+  }
+  while (i < input.length) {
+    if (input[i] === ',') { finish(); i++; continue; }
+    if (/\s/.test(input[i])) { i++; continue; }
+    if (!parts.length && input[i] === '$' && /[.[/,]|^$/.test(input[i+1]||'')) { rooted = true; i++; continue; }
+    if (input[i] === '.' || input[i] === '/') {
+      if (!parts.length) rooted = true;
+      i++; continue;
+    }
+    if (input[i] === '[') {
+      const m = /^\[\s*(\*|\d+|"(?:[^"\\]|\\.)*")\s*\]/u.exec(input.slice(i));
+      if (!m) bad();
+      i += m[0].length;
+      if (m[1][0] === '"') parts.push({key:true,literal:JSON.parse(m[1])});
+      else parts.push({array:true,pattern:m[1]});
+    } else {
+      const m = /^[^.,/[\]]+/u.exec(input.slice(i));
+      if (!m) bad();
+      const word = m[0].trim();
+      parts.push({key:true,pattern:word,deep:word==='**'});
+      i += m[0].length;
+    }
+  }
+  finish();
+  if (rules.length>64) throw Error('Use up to 64 patterns per filter.');
+  return rules;
+}
+function scopeMatcher(rules) {
+  const any = rules.length === 0;
+  const states = [];
+  function advance(active, rule, node) {
+    const next = new Set();
+    for (const i of active) {
+      const part = rule[i];
+      if (!part) continue;
+      if (part.deep) { next.add(i); continue; }
+      if ((part.array && !node.parent.array) || (part.bare && part.pattern!=='*' && node.parent.array)) continue;
+      if (part.literal !== undefined ? !node.parent.array && part.literal === node.key :
+         wildcard(part.pattern, node.key)) next.add(i+1);
+    }
+    for (const i of next) if (rule[i]?.deep) next.add(i+1);
+    return next;
+  }
+  return node => {
+    if (any) return false;
+    if (node.parent && states[node.depth-1] === true) return (states[node.depth] = true);
+    const current = [];
+    for (let r=0;r<rules.length;r++) {
+      const rule = rules[r];
+      let next;
+      if (!node.parent) {
+        next = new Set([0]);
+        for (const i of next) if (rule[i]?.deep) next.add(i+1);
+      } else next = advance(states[node.depth-1][r],rule,node);
+      if (next.has(rule.length)) return (states[node.depth] = true);
+      current.push(next);
+    }
+    states[node.depth] = current;
+    return false;
+  };
+}
+function eligibleNodes() {
+  const inc = patterns($('include').value), exc = patterns($('exclude').value);
+  if (!inc.length && !exc.length) return nodes;
+  const include = scopeMatcher(inc), exclude = scopeMatcher(exc);
+  return nodes.filter(n => {
+    const yes = include(n), no = exclude(n);
+    return (!inc.length || yes) && !no;
+  });
+}
+
+let filterMap = null, hasFilteredRoot = false, unfolded = new Set(), folded = new Set(), searchError = '', job, serial = 0;
+function filteredChildren(node) { return filterMap ? filterMap.get(node) || [] : node.children; }
+function isOpen(node) {
+  return revealed.has(node) || (filterMap ? !folded.has(node) : node.open);
+}
+function filterTree(matches) {
+  const keep = new Set(), map = new Map();
+  for (const m of matches) {
+    for (let n=m; n && !keep.has(n); n=n.parent) keep.add(n);
+  }
+  for (const n of nodes) if (keep.has(n) && n.parent) {
+    if (!map.has(n.parent)) map.set(n.parent,[]);
+    map.get(n.parent).push(n);
+  }
+  return map;
+}
+function addGroup(node,part,positions,lengths) {
+  if (!positions.length) return;
+  const group = {node,first:total,positions,lengths};
+  groups.push(group);
+  total += positions.length;
+  if (!hits.has(node)) hits.set(node,{});
+  hits.get(node)[part] = group;
+}
+// User regexes run off the UI thread. A slow expression is cancelled.
+function runRegex() {
+  self.onmessage = ({data:{q,cs,pairs}}) => {
+    try {
+      const p = new RegExp(q,cs?'gu':'giu'), found = [];
+      let count = 0;
+      for (let i=0;i<pairs.length;i++) {
+        const starts=[], lengths=[];
+        for (const m of pairs[i].matchAll(p)) {
+          if (!m[0].length) continue;
+          if (++count>500000) throw Error('Over 500,000 regex hits. Narrow your search.');
+          starts.push(m.index); lengths.push(m[0].length);
+        }
+        if (starts.length) found.push([i,starts,lengths]);
+      }
+      self.postMessage({found});
+    } catch(e) { self.postMessage({error:e.message}); }
+  };
+}
+function stopRegex() {
+  if (!job) return;
+  clearTimeout(job.timeout);
+  job.worker.terminate();
+  URL.revokeObjectURL(job.url);
+  job = undefined;
+}
+function regexSearch(entries,finish) {
+  const url = URL.createObjectURL(new Blob(['('+runRegex.toString()+')()'],{type:'text/javascript'}));
+  let worker;
+  try { worker = new Worker(url); }
+  catch { URL.revokeObjectURL(url); throw Error('Regex workers are unavailable in this browser.'); }
+  const id = serial;
+  function done({found,error}) {
+    if (id!==serial) return;
+    stopRegex();
+    if (error) searchError = error;
+    else for (const [i,pos,len] of found) addGroup(entries[i][0],entries[i][1],pos,len);
+    finish();
+  }
+  job = {worker,url,timeout:setTimeout(()=>done({error:'Regex timed out. Try a simpler expression.'}),2000)};
+  worker.onmessage = e=>done(e.data);
+  worker.onerror = e=>{e.preventDefault();done({error:'Could not run this regex.'})};
+  worker.postMessage({q:query,cs:caseSensitive,pairs:entries.map(([n,k])=>n[k])});
+}
+function scan(restoreIndex=0) {
+  if (typeof restoreIndex !== 'number') restoreIndex = 0;
+  pending = false; serial++;
+  clearTimeout(timer);
+  stopRegex();
+  if (!query && field.value) savedScroll = tree.scrollTop;
+  const restore = query && !field.value;
+  query = field.value;
+  index = -1; total = 0; groups = []; hits.clear(); revealed.clear();
+  unfolded.clear(); folded.clear(); filterMap = null; searchError = '';
+  refreshRules();
+  const exact = $('mode').value==='exact', regex = $('mode').value==='regex', scope = $('scope').value;
+  let eligible = [];
+  function finish() {
+    if (!searchError && $('only').checked && (query || $('include').value.trim() || $('exclude').value.trim())) {
+      filterMap = filterTree(query ? hits.keys() : eligible);
+      hasFilteredRoot = query ? hits.has(nodes[0]) : eligible.includes(nodes[0]);
+    }
+    moveTo(Math.min(Math.max(0,restoreIndex),Math.max(0,total-1)));
+    if (restore) tree.scrollTop = savedScroll;
+  }
+  try {
+    eligible = eligibleNodes();
+    if (!query) { finish(); return; }
+    const pattern = regex ? null : literalPattern(query,caseSensitive), entries = [];
+    function collect(node,part) {
+      const text = node[part];
+      if (regex) { entries.push([node,part]); return; }
+      if (exact && query.length!==text.length) return;
+      const positions = [];
+      let match;
+      while ((match = pattern.exec(text)) !== null) positions.push(match.index);
+      addGroup(node,part,positions);
+    }
+    for(const node of eligible) {
+      if (scope!=='values' && node.parent && !node.parent.array) collect(node,'key');
+      if (scope!=='keys' && !node.children) collect(node,'text');
+    }
+    if (regex) {
+      moveTo(0);
+      $('count').textContent = 'Searching…';
+      regexSearch(entries,finish);
+      return;
+    }
+  } catch(e) { searchError = e.message; }
+  finish();
+}
+function refreshRules() {
+  const terms = [];
+  for (const id of ['include','exclude']) if ($(id).value.trim()) terms.push((id==='include'?'Include ':'Exclude ')+$(id).value.trim());
+  if ($('scope').value!=='both') terms.push($('scope').selectedOptions[0].text);
+  if ($('mode').value!=='contains') terms.push($('mode').selectedOptions[0].text);
+  if ($('only').checked) terms.push('Matches only');
+  $('activeRules').hidden = !terms.length || !$('settings').hidden;
+  $('ruleText').title = $('ruleText').textContent = terms.join('  ·  ');
+  $('options').classList.toggle('on',!!terms.length);
+  $('options').setAttribute('aria-expanded',String(!$('settings').hidden));
+}
+function toggleOptions(show) {
+  $('settings').hidden = !show;
+  refreshRules();
+  if (show) $('include').focus();
+  else field.focus();
+  tree.querySelector('.current')?.scrollIntoView({block:'nearest'});
+}
+function resetFilters() {
+  $('include').value = $('exclude').value = '';
+  $('scope').value='both'; $('mode').value='contains'; $('only').checked=false;
+  scan(); field.focus();
+}
+$('options').onclick = ()=>toggleOptions($('settings').hidden);
+$('ruleText').onclick = ()=>toggleOptions(true);
+$('reset').onclick = $('clearRules').onclick = resetFilters;
+for (const id of ['scope','mode','only']) $(id).onchange = ()=>scan();
+for (const id of ['include','exclude']) {
+  $(id).oninput = () => scheduleSearch();
+  $(id).onkeydown = e=>{if (e.key==='Enter') { scan(); field.focus(); }};
+}
+function scheduleSearch() {
+  clearTimeout(timer);
+  if (nodes.length<5000 && ($('mode').value!=='regex' || !field.value)) scan();
+  else {
+    pending = true; serial++; stopRegex();
+    timer = setTimeout(scan,105);
+  }
+}
+
+function currentGroup() {
+  if (index < 0) return null;
+  let lo = 0, hi = groups.length;
+  while (lo+1 < hi) {
+    const mid = (lo+hi) >>> 1;
+    if (groups[mid].first <= index) lo = mid;
+    else hi = mid;
+  }
+  return groups[lo];
+}
+
+function moveTo(next) {
+  index = total ? (next + total) % total : -1;
+  const selected = currentGroup();
+  revealed.clear();
+  if (selected) {
+    for (let n = selected.node; n.parent; n = n.parent) revealed.set(n.parent,filterMap ? filteredChildren(n.parent).indexOf(n) : n.pos);
+  }
+  $('details').hidden = !query && !searchError;
+  $('clear').hidden = !query;
+  $('prev').disabled = $('next').disabled = !total;
+  $('count').textContent = total ? (index+1).toLocaleString()+' of '+total.toLocaleString() : 'No matches';
+  $('count').classList.toggle('error',!!searchError);
+  if (searchError) $('count').textContent=searchError;
+  path.textContent = selected ? jsonPath(selected.node) : '';
+  path.title = path.textContent;
+  path.scrollLeft = path.scrollWidth;
+  render(true);
+}
+
+function span(parent, cls, text) {
+  const element = document.createElement('span');
+  element.className = cls;
+  if (text !== undefined) element.textContent = text;
+  parent.append(element);
+  return element;
+}
+
+function paint(element, node, part) {
+  const text = node[part], group = hits.get(node)?.[part];
+  if (!group) { element.append(text); return; }
+  // Limit the number of separate mark elements in a single very long string.
+  // Navigation still reaches every occurrence, including those beyond this window.
+  const pos = group.positions, active = index - group.first;
+  const first = active >= 0 && active < pos.length ? Math.max(0, active-300) : 0;
+  let last = 0;
+  for (let i=first; i<Math.min(first+601,pos.length); i++) {
+    const start = pos[i];
+    if (start > last) element.append(text.slice(last,start));
+    last = start+(group.lengths?.[i] ?? query.length);
+    const mark = document.createElement('mark');
+    if (active === i) mark.className = 'current';
+    mark.textContent = text.slice(start,last);
+    element.append(mark);
+  }
+  if (last < text.length) element.append(text.slice(last));
+}
+
+function rowFor(node) {
+  const row = document.createElement('div');
+  row.className = 'row';
+  row.style.paddingLeft = 'min('+node.depth*17+'px, 38%)';
+  if (node.children && filteredChildren(node).length) {
+    const button = document.createElement('button');
+    const expanded = isOpen(node);
+    row.classList.add('branch');
+    button.className = 'arrow';
+    button.setAttribute('aria-expanded',String(expanded));
+    button.setAttribute('aria-label',(expanded?'Collapse ':'Expand ')+(node.key ?? 'root'));
+    row.append(button);
+    row.onclick = event => {
+      if (event.target !== button && !getSelection().isCollapsed) return;
+      node.autoOpen = false;
+      if (filterMap) {
+        if (expanded) { folded.add(node); unfolded.delete(node); }
+        else { folded.delete(node); unfolded.add(node); }
+      }
+      else node.open = !expanded;
+      revealed.delete(node);
+      render(false, event.detail === 0 ? node : null);
+    };
+  } else span(row,'spacer');
+  const label = span(row,'label');
+  if (node.parent) {
+    if (node.parent.array) span(label,'index','['+node.key+'] ');
+    else {
+      const key = span(label,'key');
+      if (node.key) paint(key,node,'key');
+      else key.textContent = '""';
+      span(label,'separator',': ');
+    }
+  }
+  if (node.children) {
+    const size = filteredChildren(node).length;
+    const kind = node.array ? 'Array' : 'Object';
+    const unit = node.array ? 'item' : 'key';
+    span(label,'type',kind);
+    span(label,'meta','  '+size.toLocaleString()+' '+unit+(size===1?'':'s'));
+    if(node.encoded) span(label,'encoded','JSON').title='Decoded JSON string';
+  } else {
+    const value = span(label,node.type);
+    if (node.type === 'string') value.append('"');
+    paint(value,node,'text');
+    if (node.type === 'string') value.append('"');
+  }
+  const menuButton=document.createElement('button');
+  menuButton.className='rowMenu';menuButton.textContent='⋯';
+  menuButton.title='Copy or filter';
+  menuButton.setAttribute('aria-label','Actions for '+(node.key??'root'));
+  menuButton.onclick=row.oncontextmenu=e=>rowMenu(node,e,menuButton);
+  row.append(menuButton);
+  return row;
+}
+
+// Large sibling lists open in pages. A search jumps straight to the page
+// containing the match, even if the user hasn't opened any previous pages.
+const pageSize = 150;
+function pushChildren(stack,node) {
+  const children = filteredChildren(node);
+  if (children.length <= 600 || node.showAll) {
+    for (let i=children.length-1; i>=0; i--) stack.push(children[i]);
+    return;
+  }
+  const pages = new Set(node.pages || [0]);
+  if (revealed.has(node)) pages.add(Math.floor(revealed.get(node)/pageSize));
+  let end = children.length;
+  for (const page of [...pages].sort((a,b)=>b-a)) {
+    const stop = Math.min(children.length,(page+1)*pageSize);
+    if (end > stop) stack.push({gap:true,node,from:stop,to:end});
+    end = page*pageSize;
+    for (let i=stop-1; i>=end; i--) stack.push(children[i]);
+  }
+}
+
+function pageButton({node,from,to}) {
+  const more = document.createElement('button');
+  more.className = 'more';
+  more.style.marginLeft = 'min('+((node.depth+1)*17+14)+'px, 38%)';
+  more.textContent = 'Show '+(from+1).toLocaleString()+'–'+Math.min(to,from+pageSize).toLocaleString()
+    +' of '+filteredChildren(node).length.toLocaleString();
+  more.onclick = () => {
+    if (!node.pages) node.pages = new Set([0]);
+    node.pages.add(from/pageSize);
+    render(false);
+  };
+  return more;
+}
+
+function render(center, focusNode) {
+  const scroll = tree.scrollTop;
+  let rows = 0;
+  const fragment = document.createDocumentFragment();
+  const stack = nodes.length && (!filterMap || filterMap.size || hasFilteredRoot) ? [nodes[0]] : [];
+  let focus;
+  if (!stack.length) span(fragment,'empty',failure || (filterMap ? 'No matching branches.' : 'Paste JSON or open a file to explore the tree.'));
+  while (stack.length) {
+    const node = stack.pop();
+    if (node.gap) { fragment.append(pageButton(node)); continue; }
+    // Bound automatic expansion on large documents. The active path is
+    // always rendered. Manual expansion works even after hitting the budget.
+    if (++rows > 3500 && !revealed.has(node)) {
+      if (filterMap && node.children && !unfolded.has(node)) folded.add(node);
+      else if (node.autoOpen) node.open=false;
+    }
+    const row = rowFor(node);
+    if (node === focusNode) focus = row.firstChild;
+    fragment.append(row);
+    if (node.children && isOpen(node)) pushChildren(stack,node);
+  }
+  tree.replaceChildren(fragment);
+  tree.scrollTop = scroll;
+  focus?.focus({preventScroll:true});
+  if (center) tree.querySelector('mark.current')?.scrollIntoView({block:'center', inline:'nearest'});
+}
+
+function clearSearch() {
+  field.value = '';
+  scan();
+  field.focus();
+}
+
+function step(delta) {
+  if (pending) {
+    scan();
+    if (delta > 0) return;
+  }
+  if (total) moveTo(index+delta);
+}
+
+field.addEventListener('input',scheduleSearch);
+$('prev').onclick = () => step(-1);
+$('next').onclick = () => step(1);
+$('clear').onclick = clearSearch;
+$('case').onclick = () => {
+  caseSensitive = !caseSensitive;
+  $('case').setAttribute('aria-pressed',String(caseSensitive));
+  field.focus();
+  scan();
+};
+const raw = $('source'), statusLine = $('status'), rawFind = $('rawFind');
+let dataTimer, failure = '', rawIndex = -1, rawPositions = [];
+function status(text, error=false) {
+  statusLine.textContent = text;
+  statusLine.classList.toggle('error',error);
+}
+function parseSource(tab) {
+  clearTimeout(dataTimer);
+  dataTimer = undefined;
+  nodes = [];
+  failure = '';
+  const text = raw.value;
+  try {
+    if (text.length>maxChars) throw new RangeError('Text exceeds 16 million characters.');
+    if (text.trim()) nodes = makeIndex(text);
+  } catch (e) {
+    failure = e instanceof RangeError ? e.message : 'Invalid JSON. Check the source on the left.';
+    status(e instanceof RangeError ? failure : 'Invalid JSON · '+String(e.message).slice(0,140),true);
+  }
+  if (!failure) status(nodes.length ? 'Valid JSON  ·  '+text.length.toLocaleString()+' characters  ·  '+nodes.length.toLocaleString()+' values' : 'Ready');
+  $('pretty').disabled = $('expand').disabled = $('collapse').disabled = !nodes.length;
+  tree.scrollTop = savedScroll = 0;
+  if(tab?.open) {
+    for(const node of nodes) node.open=false;
+    for(const i of tab.open) if(nodes[i]) nodes[i].open=true;
+    for(const [i,pages] of tab.pages) if(nodes[i]) nodes[i].pages=new Set(pages);
+  }
+  scan(tab?.match||0);
+  if (!$('rawTools').hidden) searchRaw(false);
+}
+function setSource(text) {
+  raw.value = text;
+  raw.scrollTop = raw.scrollLeft = 0;
+  parseSource();
+}
+raw.addEventListener('input',()=>{
+  clearTimeout(dataTimer);
+  if (raw.value.length < 50000) parseSource();
+  else {
+    $('pretty').disabled = $('expand').disabled = $('collapse').disabled = true;
+    status('Reading JSON…');
+    dataTimer = setTimeout(parseSource,110);
+  }
+});
+$('pretty').onclick = () => {
+  if (!nodes.length || dataTimer) return;
+  try {
+    const next = formatted(raw.value);
+    raw.focus();
+    raw.select();
+    if (!document.execCommand('insertText',false,next)) setSource(next);
+    else parseSource();
+    raw.setSelectionRange(0,0);
+    raw.scrollTop = 0;
+  } catch (e) { status(e.message,true); }
+};
+function setExpanded(expand) {
+  if(filterMap) {
+    folded.clear();unfolded.clear();
+    if(!expand) for(const n of filterMap.keys()) folded.add(n);
+    revealed.clear();
+    if(expand && index>=0) moveTo(index); else render(false);
+    return;
+  }
+  const paged = expand && nodes.length > 3500;
+  for (const node of nodes) {
+    if (!node.children) continue;
+    node.autoOpen = paged;
+    node.open = expand;
+    node.showAll = expand && !paged;
+    node.pages = undefined;
+  }
+  revealed.clear();
+  if (expand && index >= 0) moveTo(index);
+  else render(false);
+}
+$('collapse').onclick = () => setExpanded(false);
+$('expand').onclick = () => setExpanded(true);
+function selectRaw(i) {
+  if (!rawPositions.length) return;
+  rawIndex = (i+rawPositions.length)%rawPositions.length;
+  const start = rawPositions[rawIndex];
+  const keep = document.activeElement;
+  raw.focus({preventScroll:true});
+  raw.setSelectionRange(start,start+rawFind.value.length);
+  // Estimate wrapped line height with a hidden copy at the actual editor width.
+  const mirror = document.createElement('div');
+  const css = getComputedStyle(raw);
+  Object.assign(mirror.style,{position:'fixed',visibility:'hidden',whiteSpace:'pre-wrap',overflowWrap:'anywhere',
+    font:css.font, lineHeight:css.lineHeight,padding:css.padding,width:raw.clientWidth+'px',tabSize:'2'});
+  mirror.textContent = raw.value.slice(0,start)+'|';
+  document.body.append(mirror);
+  raw.scrollTop = Math.max(0,mirror.offsetHeight-raw.clientHeight/2);
+  mirror.remove();
+  keep?.focus({preventScroll:true});
+  $('rawCount').textContent = (rawIndex+1)+' / '+rawPositions.length;
+}
+function searchRaw(jump=true) {
+  rawIndex = -1;
+  rawPositions = [];
+  if (rawFind.value && raw.value.length <= maxChars) {
+    const re = literalPattern(rawFind.value);
+    for (const match of raw.value.matchAll(re)) rawPositions.push(match.index);
+  }
+  $('rawNext').disabled = $('rawPrev').disabled = !rawPositions.length;
+  $('rawCount').textContent = !rawFind.value ? '' : rawPositions.length+' found';
+  if (jump) selectRaw(0);
+}
+function focusSearch(inSource) {
+  if (inSource) {
+    $('rawTools').hidden = false;
+    rawFind.focus();
+    rawFind.select();
+    searchRaw();
+  } else {
+    field.focus();
+    field.select();
+  }
+}
+function closeRaw() {
+  $('rawTools').hidden = true;
+  rawFind.value = '';
+  rawPositions = [];
+  raw.focus();
+}
+$('rawToggle').onclick = () => $('rawTools').hidden ? focusSearch(true) : closeRaw();
+rawFind.oninput = () => searchRaw();
+$('rawNext').onclick = () => selectRaw(rawIndex+1);
+$('rawPrev').onclick = () => selectRaw(rawIndex-1);
+$('rawClose').onclick = closeRaw;
+function findCommand(key,shift=false) {
+  if (!$('comparison').hidden) { $('diffSearch').focus(); $('diffSearch').select(); return; }
+  const inSource = raw === document.activeElement || $('rawTools').contains(document.activeElement);
+  if (key === 'f') focusSearch(inSource && !shift);
+  else if (inSource && !$('rawTools').hidden) selectRaw(rawIndex+(shift?-1:1));
+  else step(shift?-1:1);
+}
+document.addEventListener('keydown', event=>{
+  if (event.isComposing) return;
+  const k = event.key.toLowerCase();
+  if (!$('comparison').hidden && k==='escape') { closeComparison();return; }
+  if ((event.metaKey || event.ctrlKey) && !event.altKey && ['f','g'].includes(k)) {
+    event.preventDefault();
+    findCommand(k,event.shiftKey);
+  } else if ((event.target === rawFind || event.target === field) && k === 'enter' || k === 'f3') {
+    event.preventDefault();
+    findCommand('g',event.shiftKey);
+  } else if (k === 'escape') {
+    if (!$('rawTools').hidden && (event.target===raw || $('rawTools').contains(event.target))) closeRaw();
+    else if (!$('settings').hidden && event.target!==field) toggleOptions(false);
+    else if (field.value) clearSearch();
+    else if (event.target===field) tree.focus();
+  }
+});
+async function readFile(file) {
+  if (!file) return;
+  if (file.size>maxChars) { status('Choose a file up to 16 MiB.',true); return; }
+  try {
+    const text = new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+    openDocument(text,file.name);
+  } catch { status('Could not read the file as UTF-8.',true); }
+}
+$('openFile').onclick = () => {
+  const bridge = window.webkit?.messageHandlers?.openDocument;
+  if (bridge) bridge.postMessage('open');
+  else $('file').click();
+};
+$('file').onchange = async e => { const files=Array.from(e.target.files); e.target.value=''; for(const f of files) await readFile(f); };
+document.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault()});
+document.addEventListener('drop',async e=>{
+  if(!e.dataTransfer.types.includes('Files')) return;
+  e.preventDefault();
+  for(const f of Array.from(e.dataTransfer.files)) await readFile(f);
+});
+const divider = $('divider');
+function resize(percent) {
+  const edge = Math.max(20,225/innerWidth*100);
+  const val = Math.round(Math.min(100-Math.max(20,245/innerWidth*100),Math.max(edge,percent)));
+  document.body.style.setProperty('--split',val+'%');
+  divider.setAttribute('aria-valuenow',val);
+}
+divider.onpointerdown = e=>divider.setPointerCapture(e.pointerId);
+divider.onpointermove = e=>{if(divider.hasPointerCapture(e.pointerId)) resize(e.clientX/innerWidth*100)};
+divider.ondblclick = ()=>resize(42);
+divider.onkeydown = e=>{
+  if (['ArrowLeft','ArrowRight'].includes(e.key)) resize(Number(divider.getAttribute('aria-valuenow'))+(e.key==='ArrowLeft'?-3:3));
+};
+window.addEventListener('resize',()=>{if(innerWidth>570) resize(Number(divider.getAttribute('aria-valuenow')))});
+const theme = matchMedia('(prefers-color-scheme: dark)');
+function updateTheme(){document.body.classList.toggle('dark',theme.matches)}
+theme.addEventListener('change',updateTheme);
+updateTheme();
+const iconPaths = {
+  plus:'M12 5v14M5 12h14', close:'M6 6l12 12M6 18 18 6',
+  compare:'M8 3v18M16 3v18M5 9l-3 3 3 3M19 9l3 3-3 3',
+  folder:'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM3 10h18',
+  pretty:'M3 5h18M8 10h12M8 15h8M3 20h18M3 10l2 2-2 2',
+  search:'M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0ZM16 16l5 5',
+  up:'M6 15l6-6 6 6',down:'M6 9l6 6 6-6',
+  expand:'M7 8l5-5 5 5M7 16l5 5 5-5',collapse:'M7 4l5 5 5-5M7 20l5-5 5 5',
+  sliders:'M3 7h4m5 0h9M3 17h9m5 0h4M12 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M17 17a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0',
+  lock:'M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5zM12 14v3',
+  swap:'M4 8h16l-4-4M20 16H4l4 4',
+  json:'M9 3C4 3 9 12 3 12c6 0 1 9 6 9m6-18c5 0 0 9 6 9-6 0-1 9-6 9'
+};
+function icon(key) {
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');
+  svg.setAttribute('viewBox','0 0 24 24'); svg.setAttribute('aria-hidden','true');
+  p.setAttribute('d',iconPaths[key]); svg.append(p);
+  return svg;
+}
+document.querySelectorAll('[data-icon]').forEach(el=>el.prepend(icon(el.dataset.icon)));
+let noticeTimer;
+function notify(text) {
+  clearTimeout(noticeTimer);
+  $('notice').textContent=text;
+  $('notice').hidden=false;
+  noticeTimer=setTimeout(()=>$('notice').hidden=true,2200);
+}
+function original(node) { return node.documentText.slice(node.start,node.end); }
+function copiedText(node,kind) {
+  if (kind==='path') return jsonPath(node);
+  if (kind==='key') return node.key;
+  if (kind==='value') return node.encoded ?? node.text ?? original(node);
+  const text = node.encoded ?? original(node);
+  try { return formatted(text); } catch { return text; }
+}
+async function copyText(text) {
+  const bridge=window.webkit?.messageHandlers?.copyText;
+  if (bridge) { bridge.postMessage(text); return null; }
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  const temp=document.createElement('textarea');
+  const prior=document.activeElement;
+  temp.value=text; temp.style.position='fixed';temp.style.opacity='0';
+  document.body.append(temp); temp.select();
+  let ok=false;
+  try { ok=document.execCommand('copy'); } finally { temp.remove(); prior?.focus({preventScroll:true}); }
+  return ok;
+}
+const menu=$('context');
+let menuOrigin;
+function dismissMenu(restore=false) {
+  menu.hidden=true;
+  menu.replaceChildren();
+  if (restore) menuOrigin?.focus({preventScroll:true});
+  menuOrigin=null;
+}
+function rowMenu(node,event,button) {
+  event.preventDefault(); event.stopPropagation();
+  dismissMenu();
+  menuOrigin=button;
+  function item(title,action) {
+    const b=document.createElement('button');
+    b.textContent=title; b.setAttribute('role','menuitem');
+    b.onclick=()=>{dismissMenu(true); action()};
+    menu.append(b);
+  }
+  function copy(title,kind) {
+    item(title,async()=>{
+      try {
+        const ok=await copyText(kind==='original'?original(node):copiedText(node,kind));
+        if(ok!==null) notify(ok?'Copied':'Clipboard unavailable');
+      } catch {notify('Could not copy')}
+    });
+  }
+  copy('Copy path','path');
+  if (node.parent) copy(node.parent.array?'Copy index':'Copy key','key');
+  copy('Copy value','value');
+  if (node.children) copy('Copy subtree as JSON','tree');
+  if (node.encoded) {
+    copy('Copy original string','original');
+    item('Decode in new tab',()=>newTab(node.encoded,node.key || 'Decoded'));
+  }
+  if (node.parent) {
+    menu.append(document.createElement('hr'));
+    for (const id of ['include','exclude']) item(id==='include'?'Include this path':'Exclude this path',()=>{
+      $(id).value=[$(id).value.trim(),jsonPath(node)].filter(Boolean).join(', ');
+      scan(); toggleOptions(true); field.focus();
+    });
+  }
+  menu.hidden=false;
+  const bounds=button.getBoundingClientRect();
+  const x=event.clientX || bounds.left, y=event.clientY || bounds.bottom;
+  menu.style.left=Math.max(5,Math.min(x,innerWidth-menu.offsetWidth-6))+'px';
+  menu.style.top=Math.max(5,Math.min(y,innerHeight-menu.offsetHeight-6))+'px';
+  menu.firstElementChild.focus({preventScroll:true});
+}
+document.addEventListener('pointerdown',e=>{if (!menu.hidden && !menu.contains(e.target)) dismissMenu()});
+tree.addEventListener('scroll',()=>{if (!menu.hidden) dismissMenu()});
+menu.onkeydown=e=>{
+  if (e.key==='Escape' || e.key==='Tab') {e.stopPropagation();dismissMenu(true);return}
+  if (['ArrowUp','ArrowDown'].includes(e.key)) {
+    e.preventDefault();
+    const list=[...menu.querySelectorAll('button')];
+    list[(list.indexOf(document.activeElement)+(e.key==='ArrowDown'?1:-1)+list.length)%list.length].focus();
+  }
+};
+// Only the active tab holds a parsed index. Inactive tabs retain source,
+// search options and expanded positions in memory, never browser storage.
+let tabs=[], current, previous, nextId=1;
+function tabModel(text='',name='') {
+  const id=nextId++;
+  return {id,name:name || 'JSON '+id,text,find:'',include:'',exclude:'',mode:'contains',scope:'both',only:false,cs:false,options:false,scroll:0,sourceScroll:0,match:0,rawQuery:'',rawOpen:false};
+}
+function snapshot() {
+  if(!current) return;
+  if (dataTimer) parseSource();
+  Object.assign(current,{text:raw.value,find:field.value,cs:caseSensitive,scope:$('scope').value,mode:$('mode').value,
+    include:$('include').value,exclude:$('exclude').value,only:$('only').checked,options:!$('settings').hidden,
+    match:index,sourceScroll:raw.scrollTop,scroll:tree.scrollTop,prior:savedScroll,
+    rawQuery:rawFind.value,rawOpen:!$('rawTools').hidden,selection:[raw.selectionStart,raw.selectionEnd],
+    open:nodes.flatMap((n,i)=>n.open && n.children ? [i] : []),
+    pages:nodes.flatMap((n,i)=>n.pages ? [[i,[...n.pages]]] : [])});
+}
+function renameTab(tab,element) {
+  const input=document.createElement('input');
+  input.value=tab.name;input.maxLength=90;input.setAttribute('aria-label','Rename tab');
+  input.onkeydown=e=>{
+    e.stopPropagation();
+    if (e.key==='Escape') {input.value=tab.name;input.blur()}
+    if (e.key==='Enter') input.blur();
+  };
+  input.onblur=()=>{tab.name=input.value.trim() || tab.name;paintTabs()};
+  element.replaceChildren(input);
+  input.focus();input.select();
+}
+function paintTabs() {
+  const list=$('tabs');
+  list.replaceChildren();
+  for (const t of tabs) {
+    const wrap=document.createElement('div'), pick=document.createElement('button'),close=document.createElement('button');
+    wrap.className=t===current?'tab selected':'tab';
+    pick.title=t.name+' · Double-click to rename';
+    pick.setAttribute('role','tab');pick.setAttribute('aria-selected',String(t===current));
+    pick.append(icon('json'));span(pick,'',t.name);
+    pick.onclick=()=>{ if(t!==current) activate(t); else closeComparison() };
+    pick.ondblclick=()=>renameTab(t,wrap);
+    pick.onkeydown=e=>{if(e.key==='F2'){e.preventDefault();renameTab(t,wrap)}};
+    close.title='Close '+t.name;close.setAttribute('aria-label',close.title);
+    close.append(icon('close'));
+    close.onclick=()=>closeTab(t);
+    wrap.append(pick,close);list.append(wrap);
+  }
+  list.querySelector('.selected')?.scrollIntoView({inline:'nearest',block:'nearest'});
+}
+function activate(t) {
+  if (!t) return;
+  closeComparison();
+  if (current===t) return;
+  snapshot();
+  previous=current;
+  current=t;
+  dismissMenu();
+  raw.value=t.text; field.value=t.find; caseSensitive=t.cs;
+  $('case').setAttribute('aria-pressed',String(t.cs));
+  for (const id of ['include','exclude','scope','mode']) $(id).value=t[id];
+  $('only').checked=t.only;
+  $('settings').hidden=!t.options;
+  $('rawTools').hidden=!t.rawOpen;
+  rawFind.value=t.rawQuery;
+  rawPositions=[];
+  query='';
+  paintTabs();
+  parseSource(t);
+  savedScroll=t.prior||0;
+  raw.focus({preventScroll:true});
+  raw.setSelectionRange(...(t.selection||[0,0]));
+  raw.scrollTop=t.sourceScroll;
+  tree.scrollTop=t.scroll;
+}
+function newTab(text='',name='') {
+  const t=tabModel(text,name);
+  tabs.push(t);activate(t);
+  return t.id;
+}
+function openDocument(text,name) {
+  if (tabs.length===1 && !raw.value && !field.value && current.name==='JSON 1') {
+    current.name=name; paintTabs();setSource(text);raw.focus();
+  } else newTab(text,name);
+}
+function closeTab(t=current) {
+  if (!t) return;
+  if ((t===current?raw.value:t.text) && !confirm('Close “'+t.name+'”? Any edits in this tab will be lost.')) return;
+  closeComparison();
+  const i=tabs.indexOf(t);
+  tabs.splice(i,1);
+  if(current===t) {
+    current=null;
+    if (!tabs.length) tabs.push(tabModel());
+    activate(tabs[Math.min(i,tabs.length-1)]);
+  } else paintTabs();
+  if (!tabs.includes(previous)) previous=null;
+}
+function switchTab(offset) {
+  activate(tabs[(tabs.indexOf(current)+offset+tabs.length)%tabs.length]);
+}
+function closeOrWindow() {
+  if (!$('comparison').hidden) { closeComparison();return false; }
+  if (tabs.length>1) { closeTab();return false; }
+  return true;
+}
+$('plus').onclick=()=>newTab();
+// Match object fields by key and occurrence, array entries by index.
+// Retain original number tokens for exact comparisons and display.
+function differences(lhs,rhs) {
+  const left=makeIndex(lhs),right=makeIndex(rhs);
+  const rows=[], stack=[[left[0],right[0]]];
+  while(stack.length) {
+    const [a,b]=stack.pop();
+    if (!a || !b) {rows.push({kind:a?'Removed':'Added',a,b});continue}
+    if (a.type!==b.type || a.array!==b.array || !!a.encoded!==!!b.encoded) {
+      rows.push({kind:'Changed',a,b});continue;
+    }
+    if (!a.children) {
+      if(a.text!==b.text) rows.push({kind:'Changed',a,b});
+      continue;
+    }
+    if (a.array) {
+      for(let i=Math.max(a.children.length,b.children.length)-1;i>=0;i--) stack.push([a.children[i],b.children[i]]);
+      continue;
+    }
+    const byKey=new Map(),paired=new Set(),pairs=[];
+    for(let i=b.children.length-1;i>=0;i--) {
+      const child=b.children[i];
+      if(!byKey.has(child.key)) byKey.set(child.key,[]);
+      byKey.get(child.key).push(child);
+    }
+    for(const child of a.children) {
+      const partner=byKey.get(child.key)?.pop();
+      if(partner) paired.add(partner);
+      pairs.push([child,partner]);
+    }
+    for(const child of b.children) if(!paired.has(child)) pairs.push([null,child]);
+    for(let i=pairs.length-1;i>=0;i--) stack.push(pairs[i]);
+  }
+  return rows;
+}
+let changes=[],diffLimit=100,diffMessage='',diffTimer;
+function closeComparison() {
+  if ($('comparison').hidden) return;
+  clearTimeout(diffTimer);
+  changes=[];$('diffList').replaceChildren();
+  $('comparison').hidden=true;$('workspace').hidden=false;
+  $('compare').classList.remove('on');
+  $('compare').lastChild.textContent='Compare';
+  raw.focus({preventScroll:true});
+}
+function openComparison() {
+  if (!$('comparison').hidden) { closeComparison();return; }
+  if(tabs.length<2) {
+    if(raw.value.trim()) newTab();
+    notify('Paste a second document in another tab, then choose Compare.');
+    return;
+  }
+  snapshot();
+  const left=tabs.includes(previous) ? previous : tabs.find(t=>t!==current);
+  for (const id of ['before','after']) {
+    $(id).replaceChildren();
+    for (const t of tabs) $(id).add(new Option(t.name,String(t.id)));
+  }
+  $('before').value=left.id; $('after').value=current.id;
+  $('diffSearch').value='';$('kind').value='';
+  $('workspace').hidden=true;$('comparison').hidden=false;
+  $('compare').classList.add('on');
+  $('compare').lastChild.textContent='Back to tree';
+  comparePair();
+  $('diffSearch').focus();
+}
+function comparePair() {
+  const pick=id=>tabs.find(t=>t.id===Number($(id).value));
+  const a=pick('before'),b=pick('after');
+  diffMessage='';changes=[];
+  if(a===b) diffMessage='Choose two different tabs.';
+  else {
+    try {
+      if (a.text.length>maxChars || b.text.length>maxChars) throw Error();
+      changes=differences(a.text,b.text);
+      if (!changes.length) diffMessage='No differences found.';
+    } catch { diffMessage='Both tabs need valid JSON within the viewer limits.'; }
+  }
+  renderDifferences();
+}
+function renderDifferences(more=false) {
+  diffLimit=more===true?diffLimit+100:100;
+  const q=$('diffSearch').value.toLowerCase(), kind=$('kind').value;
+  const list=$('diffList'), scroll=list.scrollTop;
+  const counts={Added:0,Removed:0,Changed:0};
+  list.replaceChildren();
+  let count=0;
+  for (const row of changes) {
+    const {a,b}=row;
+    if (kind && kind!==row.kind) continue;
+    if (q && ![jsonPath(a||b),a?original(a):'',b?original(b):''].some(v=>v.toLowerCase().includes(q))) continue;
+    counts[row.kind]++;
+    if (++count>diffLimit) continue;
+    const line=document.createElement('div');line.className='diff';
+    const tag=document.createElement('strong');tag.className=row.kind;tag.textContent=row.kind;
+    line.append(tag,jsonPath(a||b));
+    const values=document.createElement('div');values.className='values';
+    for(const n of [a,b]) {
+      const cell=document.createElement('div');
+      if(!n) {cell.className='missing';cell.textContent='—'}
+      else {
+        const token=original(n);
+        if (n.children && !n.encoded && token.length < 50000) {
+          try { cell.textContent=formatted(token); } catch { cell.textContent=token; }
+        } else cell.textContent=token;
+      }
+      values.append(cell);
+    }
+    line.append(values);list.append(line);
+  }
+  if(!count) span(list,'empty',diffMessage||'No changes match this filter.');
+  if(count>diffLimit) {
+    const moreButton=document.createElement('button');moreButton.className='more';
+    moreButton.textContent='Show more changes';
+    moreButton.onclick=()=>renderDifferences(true);list.append(moreButton);
+  }
+  $('summary').textContent=diffMessage?'':counts.Added+' added  ·  '+counts.Removed+' removed  ·  '+counts.Changed+' changed';
+  list.scrollTop=more===true?scroll:0;
+}
+$('compare').onclick=openComparison;
+$('before').onchange=$('after').onchange=comparePair;
+$('swap').onclick=()=>{[$('before').value,$('after').value]=[$('after').value,$('before').value];comparePair()};
+$('kind').onchange=()=>renderDifferences();
+$('diffSearch').oninput=()=>{clearTimeout(diffTimer);diffTimer=setTimeout(renderDifferences,90)};
+
+newTab();
+</script>
+</body>
+</html>
